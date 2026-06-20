@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TrackStat Teleprompter</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #000;
+      color: #fff;
+      font-family: Georgia, serif;
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Controls bar */
+    #controls {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      background: rgba(0,0,0,0.85);
+      backdrop-filter: blur(8px);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      z-index: 100;
+      border-bottom: 1px solid #222;
+      transition: opacity 0.3s;
+    }
+
+    #controls.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .btn {
+      background: #1a1a1a;
+      border: 1px solid #333;
+      color: #fff;
+      padding: 8px 20px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      font-family: -apple-system, sans-serif;
+      transition: background 0.15s;
+      white-space: nowrap;
+    }
+    .btn:hover { background: #2a2a2a; }
+    .btn.primary {
+      background: #0066cc;
+      border-color: #0055aa;
+      font-weight: 600;
+      min-width: 90px;
+    }
+    .btn.primary:hover { background: #0077ee; }
+
+    .speed-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .speed-group label {
+      font-size: 12px;
+      color: #888;
+      font-family: -apple-system, sans-serif;
+      white-space: nowrap;
+    }
+    input[type=range] {
+      width: 120px;
+      accent-color: #0066cc;
+    }
+    #speed-display {
+      font-size: 12px;
+      color: #ccc;
+      font-family: -apple-system, sans-serif;
+      width: 28px;
+    }
+
+    .font-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .font-group label {
+      font-size: 12px;
+      color: #888;
+      font-family: -apple-system, sans-serif;
+    }
+    .font-btn {
+      background: #1a1a1a;
+      border: 1px solid #333;
+      color: #fff;
+      width: 28px;
+      height: 28px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-family: -apple-system, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .font-btn:hover { background: #2a2a2a; }
+
+    .progress-group {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    #progress-bar {
+      width: 160px;
+      height: 4px;
+      background: #222;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    #progress-fill {
+      height: 100%;
+      background: #0066cc;
+      width: 0%;
+      transition: width 0.1s;
+    }
+    #progress-pct {
+      font-size: 11px;
+      color: #666;
+      font-family: -apple-system, sans-serif;
+      width: 32px;
+    }
+
+    /* Script area */
+    #scroll-container {
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+      padding-top: 60px;
+    }
+
+    #script {
+      padding: 40vh 12vw 60vh;
+      font-size: 42px;
+      line-height: 1.7;
+      will-change: transform;
+    }
+
+    /* Mirror line */
+    #mirror-line {
+      position: fixed;
+      top: 50%;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: rgba(0, 102, 204, 0.3);
+      pointer-events: none;
+      z-index: 50;
+    }
+
+    /* Fade overlay at top */
+    #fade-top {
+      position: fixed;
+      top: 56px;
+      left: 0;
+      right: 0;
+      height: 120px;
+      background: linear-gradient(to bottom, #000 0%, transparent 100%);
+      pointer-events: none;
+      z-index: 60;
+    }
+
+    /* Empty state */
+    #empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      gap: 12px;
+      color: #444;
+      font-family: -apple-system, sans-serif;
+    }
+    #empty h2 { font-size: 22px; font-weight: 400; }
+    #empty p { font-size: 14px; color: #333; }
+
+    /* Hide cursor after inactivity */
+    body.hide-cursor { cursor: none; }
+  </style>
+</head>
+<body>
+
+  <div id="controls">
+    <button class="btn primary" id="play-btn" onclick="togglePlay()">▶ Play</button>
+    <button class="btn" onclick="resetScroll()">↺ Reset</button>
+
+    <div class="speed-group">
+      <label>Speed</label>
+      <input type="range" id="speed" min="10" max="200" value="60" oninput="updateSpeed(this.value)">
+      <span id="speed-display">60</span>
+    </div>
+
+    <div class="font-group">
+      <label>Size</label>
+      <button class="font-btn" onclick="adjustFont(-2)">A−</button>
+      <button class="font-btn" onclick="adjustFont(2)">A+</button>
+    </div>
+
+    <button class="btn" onclick="toggleControls()" title="Hide controls (H)">Hide</button>
+
+    <div class="progress-group">
+      <div id="progress-bar"><div id="progress-fill"></div></div>
+      <span id="progress-pct">0%</span>
+    </div>
+  </div>
+
+  <div id="mirror-line"></div>
+  <div id="fade-top"></div>
+
+  <div id="scroll-container">
+    <div id="script"></div>
+  </div>
+
+<script>
+  // ─── Decode script from URL hash ───────────────────────────────────────────
+  function decodeScript() {
+    const hash = location.hash.slice(1);
+    if (!hash) return null;
+    try {
+      return decodeURIComponent(atob(hash));
+    } catch(e) {
+      try { return decodeURIComponent(hash); } catch(e2) { return null; }
+    }
+  }
+
+  function renderScript(text) {
+    if (!text) {
+      document.getElementById('script').innerHTML = `
+        <div id="empty">
+          <h2>No script loaded</h2>
+          <p>This link needs a script encoded in the URL.</p>
+        </div>`;
+      return;
+    }
+
+    // Split into paragraphs, wrap each word for potential highlighting
+    const paragraphs = text.split(/\n\n+/).filter(p => p.trim());
+    document.getElementById('script').innerHTML = paragraphs
+      .map(p => `<p>${p.trim().replace(/\n/g, '<br>')}</p>`)
+      .join('\n');
+  }
+
+  // ─── Scroll engine ─────────────────────────────────────────────────────────
+  let playing = false;
+  let speed = 60;         // px/second
+  let lastTs = null;
+  let pos = 0;
+  let rafId = null;
+  let fontSize = 42;
+
+  const container = document.getElementById('scroll-container');
+
+  function getMaxScroll() {
+    const script = document.getElementById('script');
+    return script.scrollHeight - container.clientHeight;
+  }
+
+  function tick(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+
+    if (playing) {
+      pos += speed * dt;
+      const max = getMaxScroll();
+      if (pos >= max) {
+        pos = max;
+        playing = false;
+        document.getElementById('play-btn').textContent = '▶ Play';
+      }
+      applyScroll();
+    }
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function applyScroll() {
+    document.getElementById('script').style.transform = `translateY(${-pos}px)`;
+    const pct = Math.round((pos / Math.max(getMaxScroll(), 1)) * 100);
+    document.getElementById('progress-fill').style.width = pct + '%';
+    document.getElementById('progress-pct').textContent = pct + '%';
+  }
+
+  function togglePlay() {
+    playing = !playing;
+    lastTs = null;
+    document.getElementById('play-btn').textContent = playing ? '⏸ Pause' : '▶ Play';
+  }
+
+  function resetScroll() {
+    playing = false;
+    pos = 0;
+    lastTs = null;
+    document.getElementById('play-btn').textContent = '▶ Play';
+    applyScroll();
+  }
+
+  function updateSpeed(val) {
+    speed = Number(val);
+    document.getElementById('speed-display').textContent = val;
+  }
+
+  function adjustFont(delta) {
+    fontSize = Math.max(20, Math.min(80, fontSize + delta));
+    document.getElementById('script').style.fontSize = fontSize + 'px';
+  }
+
+  // ─── Controls visibility ────────────────────────────────────────────────────
+  let controlsVisible = true;
+  let hideTimer = null;
+
+  function toggleControls() {
+    controlsVisible = !controlsVisible;
+    document.getElementById('controls').classList.toggle('hidden', !controlsVisible);
+    document.getElementById('fade-top').style.top = controlsVisible ? '56px' : '0';
+  }
+
+  function showControlsTemporarily() {
+    if (!controlsVisible) return;
+    clearTimeout(hideTimer);
+  }
+
+  // ─── Keyboard shortcuts ─────────────────────────────────────────────────────
+  document.addEventListener('keydown', e => {
+    switch(e.key) {
+      case ' ':
+        e.preventDefault();
+        togglePlay();
+        break;
+      case 'ArrowUp':
+        e.preventDefault();
+        speed = Math.max(10, speed - 5);
+        document.getElementById('speed').value = speed;
+        document.getElementById('speed-display').textContent = speed;
+        break;
+      case 'ArrowDown':
+        e.preventDefault();
+        speed = Math.min(200, speed + 5);
+        document.getElementById('speed').value = speed;
+        document.getElementById('speed-display').textContent = speed;
+        break;
+      case 'r':
+      case 'R':
+        resetScroll();
+        break;
+      case 'h':
+      case 'H':
+        toggleControls();
+        break;
+    }
+  });
+
+  // Scroll with mouse wheel
+  container.addEventListener('wheel', e => {
+    e.preventDefault();
+    pos = Math.max(0, Math.min(getMaxScroll(), pos + e.deltaY));
+    applyScroll();
+  }, { passive: false });
+
+  // ─── Init ───────────────────────────────────────────────────────────────────
+  const scriptText = decodeScript();
+  renderScript(scriptText);
+  requestAnimationFrame(tick);
+</script>
+</body>
+</html>
